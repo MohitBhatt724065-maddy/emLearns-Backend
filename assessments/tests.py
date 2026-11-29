@@ -82,6 +82,19 @@ class QuizAccessTests(QuizTestData):
         self.assertEqual(response.data["questions"][0]["topic"], "Cranial nerves")
         self.assertEqual(len(response.data["questions"][0]["choices"]), 2)
 
+    def test_choices_are_shuffled_between_requests(self):
+        for i in range(3, 9):
+            Choice.objects.create(question=self.q1, text=f"Distractor {i}", order=i)
+
+        orders = {
+            tuple(c["id"] for c in self.client.get(f"/api/quizzes/{self.quiz.id}/").data["questions"][0]["choices"])
+            for _ in range(10)
+        }
+
+        # 8 choices give 40,320 possible orders; 10 identical results would mean no shuffling
+        self.assertGreater(len(orders), 1)
+        self.assertEqual({len(o) for o in orders}, {8})
+
     def test_draft_quiz_returns_404(self):
         response = self.client.get(f"/api/quizzes/{self.draft_quiz.id}/")
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)

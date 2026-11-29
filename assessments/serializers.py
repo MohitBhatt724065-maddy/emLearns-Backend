@@ -1,3 +1,5 @@
+import random
+
 from rest_framework import serializers
 
 from .models import Attempt, Choice, Question, Quiz
@@ -13,11 +15,18 @@ class ChoiceSerializer(serializers.ModelSerializer):
 
 class QuestionSerializer(serializers.ModelSerializer):
     topic = serializers.CharField(source="topic.name")
-    choices = ChoiceSerializer(many=True)
+    choices = serializers.SerializerMethodField()
 
     class Meta:
         model = Question
         fields = ["id", "text", "topic", "choices"]
+
+    def get_choices(self, obj):
+        # Shuffle on every request, so the correct answer is never always
+        # in the same position and cannot be memorised between retakes.
+        choices = list(obj.choices.all())
+        random.shuffle(choices)
+        return ChoiceSerializer(choices, many=True).data
 
 
 class QuizListSerializer(serializers.ModelSerializer):
