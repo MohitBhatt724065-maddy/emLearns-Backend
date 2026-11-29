@@ -48,7 +48,8 @@ INSTALLED_APPS = [
     "courses",
     "corsheaders",
     "accounts",
-    "rest_framework_simplejwt"
+    "rest_framework_simplejwt",
+    "assessments",
 ]
 
 MIDDLEWARE = [
