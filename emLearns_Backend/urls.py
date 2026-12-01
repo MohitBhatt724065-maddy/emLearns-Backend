@@ -23,6 +23,7 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path("api/", include("courses.urls")),
     path("api/auth/", include("accounts.urls")),
+    path("api/", include("assessments.urls")),
 ]
 
 if settings.DEBUG:
