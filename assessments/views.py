@@ -4,7 +4,7 @@ from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-
+from .mastery import topic_mastery_for
 from courses.models import Enrollment
 
 from .models import Answer, Attempt, Choice, Quiz
@@ -141,3 +141,17 @@ def attempt_detail(request, pk):
     """A past result with its full review. Students only see their own."""
     attempt = get_object_or_404(Attempt, pk=pk, user=request.user)
     return Response(AttemptResultSerializer(attempt).data)
+
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def topic_mastery(request):
+    """The student's accuracy per topic across all quiz attempts, weakest first.
+
+    Optional ?course=<id> limits it to one course.
+    """
+    course_id = request.query_params.get("course")
+    if course_id is not None and not course_id.isdigit():
+        return Response({"detail": "course must be a number."}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(topic_mastery_for(request.user, int(course_id) if course_id else None))
