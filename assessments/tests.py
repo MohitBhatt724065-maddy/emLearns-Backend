@@ -182,3 +182,79 @@ class AttemptHistoryTests(QuizTestData):
 
         self.assertEqual(list_response.data, [])
         self.assertEqual(detail_response.status_code, status.HTTP_404_NOT_FOUND)
+
+
+
+class TopicMasteryTests(QuizTestData):
+    """GET /api/topic-mastery/ : accuracy per topic across all attempts."""
+
+    def three_attempts(self):
+        # Cranial nerves (q1): right, right, wrong  -> 2/3 = 67%
+        # Brainstem (q2):      wrong, right, wrong  -> 1/3 = 33%
+        self.submit({self.q1.id: self.q1_right.id, self.q2.id: self.q2_wrong.id})
+        self.submit({self.q1.id: self.q1_right.id, self.q2.id: self.q2_right.id})
+        self.submit({self.q1.id: self.q1_wrong.id, self.q2.id: self.q2_wrong.id})
+
+    def test_requires_login(self):
+        self.client.force_authenticate(user=None)
+        response = self.client.get("/api/topic-mastery/")
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_empty_before_any_attempt(self):
+        response = self.client.get("/api/topic-mastery/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data, [])
+
+    def test_accuracy_per_topic_across_attempts_weakest_first(self):
+        self.three_attempts()
+
+        response = self.client.get("/api/topic-mastery/")
+
+        self.assertEqual([r["topic"] for r in response.data], ["Brainstem", "Cranial nerves"])
+        brainstem, nerves = response.data
+        self.assertEqual((brainstem["correct"], brainstem["total"], brainstem["accuracy"]), (1, 3, 33))
+        self.assertEqual(brainstem["status"], "needs_work")
+        self.assertEqual((nerves["correct"], nerves["total"], nerves["accuracy"]), (2, 3, 67))
+        self.assertEqual(nerves["status"], "developing")
+        self.assertEqual(nerves["course_title"], "Neuroscience Foundations")
+
+    def test_too_few_answers_is_marked_not_enough_data(self):
+        self.submit({self.q1.id: self.q1_right.id, self.q2.id: self.q2_right.id})
+
+        response = self.client.get("/api/topic-mastery/")
+
+        self.assertTrue(all(r["status"] == "not_enough_data" for r in response.data))
+
+    def test_students_only_see_their_own_mastery(self):
+        self.three_attempts()
+        other = User.objects.create_user("ravi", "ravi@example.com", "Neuro!2026pass")
+        self.client.force_authenticate(user=other)
+
+        response = self.client.get("/api/topic-mastery/")
+
+        self.assertEqual(response.data, [])
+
+    def test_course_filter(self):
+        self.three_attempts()
+        other_course = Course.objects.create(title="Other", description="x", is_published=True)
+
+        same = self.client.get(f"/api/topic-mastery/?course={self.course.id}")
+        other = self.client.get(f"/api/topic-mastery/?course={other_course.id}")
+        bad = self.client.get("/api/topic-mastery/?course=abc")
+
+        self.assertEqual(len(same.data), 2)
+        self.assertEqual(other.data, [])
+        self.assertEqual(bad.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class MasteryStatusTests(APITestCase):
+    """The thresholds behind each status label."""
+
+    def test_thresholds(self):
+        from .mastery import mastery_status
+
+        self.assertEqual(mastery_status(2, 2), "not_enough_data")
+        self.assertEqual(mastery_status(4, 5), "strong")        # 80%
+        self.assertEqual(mastery_status(3, 4), "developing")    # 75%
+        self.assertEqual(mastery_status(2, 4), "developing")    # 50%
+        self.assertEqual(mastery_status(1, 3), "needs_work")    # 33%
