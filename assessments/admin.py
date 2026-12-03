@@ -7,9 +7,14 @@ from .models import Answer, Attempt, Choice, Question, Quiz, Topic
 
 @admin.register(Topic)
 class TopicAdmin(admin.ModelAdmin):
-    list_display = ("id", "name", "course")
+    list_display = ("id", "name", "course", "lesson_count")
     list_filter = ("course",)
     search_fields = ("name",)
+    filter_horizontal = ("lessons",)
+
+    @admin.display(description="Lessons")
+    def lesson_count(self, obj):
+        return obj.lessons.count()
 
 
 class ChoiceInlineFormSet(BaseInlineFormSet):

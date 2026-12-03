@@ -258,3 +258,91 @@ class MasteryStatusTests(APITestCase):
         self.assertEqual(mastery_status(3, 4), "developing")    # 75%
         self.assertEqual(mastery_status(2, 4), "developing")    # 50%
         self.assertEqual(mastery_status(1, 3), "needs_work")    # 33%
+
+class RecommendationTests(QuizTestData):
+    """GET /api/recommendations/ : lessons for the weakest topics."""
+
+    def setUp(self):
+        super().setUp()
+        from courses.models import Lesson, Module
+
+        module = Module.objects.create(course=self.course, title="Revision", order=1)
+        self.nerves_lesson_1 = Lesson.objects.create(module=module, title="Nerves part 1", order=1, is_published=True)
+        self.nerves_lesson_2 = Lesson.objects.create(module=module, title="Nerves part 2", order=2, is_published=True)
+        self.brainstem_lesson = Lesson.objects.create(module=module, title="Brainstem", order=3, is_published=True)
+        self.topic_nerves.lessons.add(self.nerves_lesson_1, self.nerves_lesson_2)
+        self.topic_brainstem.lessons.add(self.brainstem_lesson)
+
+    def weak_in_both(self):
+        # Brainstem 1/3 (needs work), cranial nerves 2/3 (developing)
+        self.submit({self.q1.id: self.q1_right.id, self.q2.id: self.q2_wrong.id})
+        self.submit({self.q1.id: self.q1_right.id, self.q2.id: self.q2_right.id})
+        self.submit({self.q1.id: self.q1_wrong.id, self.q2.id: self.q2_wrong.id})
+
+    def complete(self, lesson):
+        from courses.models import LessonProgress
+
+        LessonProgress.objects.create(user=self.student, lesson=lesson, completed=True)
+
+    def test_requires_login(self):
+        self.client.force_authenticate(user=None)
+        response = self.client.get("/api/recommendations/")
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_nothing_before_any_quiz(self):
+        response = self.client.get("/api/recommendations/")
+        self.assertEqual(response.data, [])
+
+    def test_weakest_topic_first_with_a_reason(self):
+        self.weak_in_both()
+
+        response = self.client.get("/api/recommendations/")
+
+        self.assertEqual([r["lesson_title"] for r in response.data], ["Brainstem", "Nerves part 1"])
+        first = response.data[0]
+        self.assertEqual(first["topic"], "Brainstem")
+        self.assertIn("1 of 3 correct (33%)", first["reason"])
+        self.assertFalse(first["is_review"])
+        self.assertTrue(first["is_enrolled"])
+
+    def test_skips_lessons_already_completed(self):
+        self.weak_in_both()
+        self.complete(self.nerves_lesson_1)
+
+        response = self.client.get("/api/recommendations/")
+
+        self.assertIn("Nerves part 2", [r["lesson_title"] for r in response.data])
+        self.assertNotIn("Nerves part 1", [r["lesson_title"] for r in response.data])
+
+    def test_suggests_review_when_all_lessons_done_but_still_weak(self):
+        self.weak_in_both()
+        self.complete(self.brainstem_lesson)
+
+        brainstem = self.client.get("/api/recommendations/").data[0]
+
+        self.assertEqual(brainstem["lesson_title"], "Brainstem")
+        self.assertTrue(brainstem["is_review"])
+        self.assertIn("Review it", brainstem["reason"])
+
+    def test_strong_topics_get_no_recommendations(self):
+        for _ in range(3):
+            self.submit({self.q1.id: self.q1_right.id, self.q2.id: self.q2_right.id})
+
+        self.assertEqual(self.client.get("/api/recommendations/").data, [])
+
+    def test_unpublished_lessons_are_never_recommended(self):
+        self.weak_in_both()
+        self.brainstem_lesson.is_published = False
+        self.brainstem_lesson.save()
+
+        titles = [r["lesson_title"] for r in self.client.get("/api/recommendations/").data]
+
+        self.assertNotIn("Brainstem", titles)
+        self.assertEqual(titles, ["Nerves part 1"])
+
+    def test_students_only_get_their_own_recommendations(self):
+        self.weak_in_both()
+        other = User.objects.create_user("ravi", "ravi@example.com", "Neuro!2026pass")
+        self.client.force_authenticate(user=other)
+
+        self.assertEqual(self.client.get("/api/recommendations/").data, [])

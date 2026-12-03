@@ -2,7 +2,7 @@ from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
-from courses.models import Course
+from courses.models import Course, Lesson
 
 
 class Topic(models.Model):
@@ -14,6 +14,12 @@ class Topic(models.Model):
 
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="topics")
     name = models.CharField(max_length=150)
+    lessons = models.ManyToManyField(
+        Lesson,
+        blank=True,
+        related_name="topics",
+        help_text="Lessons that teach this topic. Used to recommend what to study next.",
+    )
 
     class Meta:
         ordering = ["course", "name"]
