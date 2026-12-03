@@ -5,6 +5,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from .mastery import topic_mastery_for
+from .recommendations import recommendations_for
 from courses.models import Enrollment
 
 from .models import Answer, Attempt, Choice, Quiz
@@ -155,3 +156,10 @@ def topic_mastery(request):
     if course_id is not None and not course_id.isdigit():
         return Response({"detail": "course must be a number."}, status=status.HTTP_400_BAD_REQUEST)
     return Response(topic_mastery_for(request.user, int(course_id) if course_id else None))
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def recommendations(request):
+    """Up to 3 lessons to study next, based on the student's weakest topics."""
+    return Response(recommendations_for(request.user))
