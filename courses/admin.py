@@ -29,7 +29,8 @@ class LessonInline(admin.StackedInline):
 
 @admin.register(Course)
 class CourseAdmin(admin.ModelAdmin):
-    list_display = ("id", "title", "created_at")
+    list_display = ("id", "title", "category", "level", "is_published", "created_at")
+    list_filter = ("is_published", "category", "level")
     search_fields = ("title", "description")
     ordering = ("title",)
 
